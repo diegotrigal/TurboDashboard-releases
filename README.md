@@ -1,9 +1,9 @@
-# TurboClaude
+# TurboDashboard for AI-Agents
 
-Instaladores de TurboClaude, una app para Mac para trabajar con Claude Code en varios proyectos.
+Instaladores de TurboDashboard, una app para Mac para trabajar con Claude Code en varios proyectos.
 
-- Página: https://diegotrigal.com/turboclaude/
-- Última versión: https://github.com/diegotrigal/TurboClaude-releases/releases/latest
+- Página: https://diegotrigal.com/turbodashboard/
+- Última versión: https://github.com/diegotrigal/TurboDashboard-releases/releases/latest
 
 Necesita una Mac con chip M1 o más nuevo. Los instaladores están firmados y validados por Apple.
 
