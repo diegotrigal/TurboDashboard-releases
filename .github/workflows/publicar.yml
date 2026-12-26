@@ -1,0 +1,83 @@
+# Arma, firma, valida con Apple y publica la versión que haya en el código privado.
+# Solo corre a mano, por alguien con permiso de escritura: ni un push ni una
+# solicitud de cambios de otra persona la disparan, y así nadie llega a los secretos.
+name: Publicar
+on:
+  workflow_dispatch:
+    inputs:
+      notas:
+        description: Qué trae esta versión
+        default: ''
+      ensayo:
+        description: Solo armar y probar, sin firmar ni publicar
+        type: boolean
+        default: true
+permissions:
+  contents: write
+concurrency: publicar
+jobs:
+  mac:
+    runs-on: macos-15
+    environment: publicar
+    timeout-minutes: 75
+    steps:
+      - name: Bajar el código
+        env:
+          LLAVE: ${{ secrets.LLAVE_CODIGO }}
+          TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$LLAVE" > ~/.ssh/codigo
+          export GH_TOKEN="$TOKEN"
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > ~/.ssh/known_hosts
+          GIT_SSH_COMMAND="ssh -i ~/.ssh/codigo -o IdentitiesOnly=yes" git clone -q --depth 1 git@github.com:diegotrigal/TurboClaude.git app
+          rm ~/.ssh/codigo
+          echo "Versión $(node -p "require('./app/package.json').version")"
+        shell: bash
+      - name: Revisar que no esté ya publicada
+        if: ${{ !inputs.ensayo }}
+        working-directory: app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          if [ "$(gh release view "v$V" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then
+            echo "::error::La v$V ya está publicada. Falta subir el número de versión."; exit 1
+          fi
+      - name: Dependencias
+        working-directory: app
+        run: npm ci --no-audit --no-fund
+      - name: Revisar las vistas
+        working-directory: app
+        run: npm run vistas
+      - name: Armar sin firma (ensayo)
+        if: ${{ inputs.ensayo }}
+        working-directory: app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npx electron-builder --mac --publish never -c.mac.identity=null -c.mac.notarize=false
+          ls -la release
+      - name: Armar, firmar y validar con Apple
+        if: ${{ !inputs.ensayo }}
+        working-directory: app
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for I in 1 2 3; do
+            npx electron-builder --mac --publish never && exit 0
+            echo "Intento $I falló"; sleep 30
+          done
+          exit 1
+      - name: Publicar
+        if: ${{ !inputs.ensayo }}
+        working-directory: app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTAS: ${{ inputs.notas }}
+        run: ./publicar.sh "$NOTAS"
