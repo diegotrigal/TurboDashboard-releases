@@ -8,10 +8,11 @@ on:
       notas:
         description: Qué trae esta versión
         default: ''
-      ensayo:
-        description: Solo armar y probar, sin firmar ni publicar
-        type: boolean
-        default: true
+      modo:
+        description: ensayo arma sin firmar; firmar valida con Apple sin publicar
+        type: choice
+        options: [ensayo, firmar, publicar]
+        default: ensayo
 permissions:
   contents: write
 concurrency: publicar
@@ -36,7 +37,7 @@ jobs:
           echo "Versión $(node -p "require('./app/package.json').version")"
         shell: bash
       - name: Revisar que no esté ya publicada
-        if: ${{ !inputs.ensayo }}
+        if: ${{ inputs.modo == 'publicar' }}
         working-directory: app
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,7 +53,7 @@ jobs:
         working-directory: app
         run: npm run vistas
       - name: Armar sin firma (ensayo)
-        if: ${{ inputs.ensayo }}
+        if: ${{ inputs.modo == 'ensayo' }}
         working-directory: app
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -60,7 +61,7 @@ jobs:
           npx electron-builder --mac --publish never -c.mac.identity=null -c.mac.notarize=false
           ls -la release
       - name: Armar, firmar y validar con Apple
-        if: ${{ !inputs.ensayo }}
+        if: ${{ inputs.modo != 'ensayo' }}
         working-directory: app
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -74,8 +75,15 @@ jobs:
             echo "Intento $I falló"; sleep 30
           done
           exit 1
+      - name: Comprobar la firma
+        if: ${{ inputs.modo != 'ensayo' }}
+        working-directory: app
+        run: |
+          spctl -a -vv release/mac-arm64/TurboDashboard.app
+          xcrun stapler validate release/mac-arm64/TurboDashboard.app
+          cat release/latest-mac.yml
       - name: Publicar
-        if: ${{ !inputs.ensayo }}
+        if: ${{ inputs.modo == 'publicar' }}
         working-directory: app
         env:
           GH_TOKEN: ${{ github.token }}
